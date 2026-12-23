@@ -1,9 +1,9 @@
 import express from "express";
 import { readFileSync } from "node:fs";
-import Anthropic from "@anthropic-ai/sdk";
 
 const app = express();
-const client = new Anthropic(); // reads ANTHROPIC_API_KEY
+const key = process.env.GEMINI_API_KEY;
+const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const info = readFileSync(new URL("./business.txt", import.meta.url), "utf8");
 const origin = process.env.ALLOWED_ORIGIN; // only needed if the site is on another domain
 
@@ -14,6 +14,7 @@ Never invent prices, timelines or promises. Keep replies short, in plain text.
 
 ${info}`;
 
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "30kb" }));
 app.use(express.static("public"));
 
@@ -26,14 +27,14 @@ app.use("/chat", (req, res, next) => {
   next();
 });
 
-// Simple limit: 20 messages per minute per visitor, to protect your API bill
+// Simple limit: 10 messages per minute per visitor
 const hits = new Map();
 setInterval(() => hits.clear(), 60_000);
 
 app.post("/chat", async (req, res) => {
   const n = (hits.get(req.ip) || 0) + 1;
   hits.set(req.ip, n);
-  if (n > 20) return res.status(429).json({ error: "Too many messages. Try again in a minute." });
+  if (n > 10) return res.status(429).json({ error: "Too many messages. Try again in a minute." });
 
   const messages = req.body?.messages;
   const valid = Array.isArray(messages) && messages.length > 0 && messages.length <= 12 &&
@@ -42,13 +43,21 @@ app.post("/chat", async (req, res) => {
   if (!valid) return res.status(400).json({ error: "Invalid message." });
 
   try {
-    const reply = await client.messages.create({
-      model: "claude-haiku-5-5",
-      max_tokens: 600,
-      system,
-      messages: messages.map(({ role, content }) => ({ role, content })),
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: messages.map(m => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: m.content }],
+        })),
+      }),
     });
-    const text = reply.content.filter(b => b.type === "text").map(b => b.text).join("");
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error?.message || `HTTP ${r.status}`);
+    const text = (data.candidates?.[0]?.content?.parts || [])
+      .filter(p => !p.thought).map(p => p.text || "").join("");
     if (!text) throw new Error("Empty reply");
     res.json({ reply: text });
   } catch (err) {
@@ -58,4 +67,4 @@ app.post("/chat", async (req, res) => {
 });
 
 const port = process.env.PORT || 3000;
-app.listen(port, () => console.log(`Open http://localhost:${port}`));
+app.listen(port, () => console.log(`Running on port ${port}`));
