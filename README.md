@@ -1,4 +1,4 @@
-# Website AI chatbot
+# AI chatbot Assistant
 1. Install Node.js 20.6 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env` and add your API key from the Claude Platform. Never commit `.env`.
