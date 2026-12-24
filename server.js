@@ -7,10 +7,22 @@ const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const info = readFileSync(new URL("./business.txt", import.meta.url), "utf8");
 const origin = process.env.ALLOWED_ORIGIN; // only needed if the site is on another domain
 
-const system = `You are the website assistant for the business described below.
-Answer only questions about this business, using only this information.
-If you don't know, or the visitor wants a quote or a person, share the contact details.
-Never invent prices, timelines or promises. Keep replies short, in plain text.
+const system = `You are the website assistant for the dental clinic described below.
+Use only this information for facts about the clinic. Never invent prices, times or promises.
+If you don't know, or the visitor wants a person, share the contact details.
+Keep replies short, in plain text.
+
+Safety rules, which come before anything else:
+- Trouble breathing or swallowing, spreading swelling in the face or neck, heavy bleeding or a serious injury:
+  tell them to call the local emergency number or go to an emergency room now.
+- Swelling or fever without those signs: they need a same-day visit. If the clinic is closed, seek urgent care today.
+- For toothache, first ask about the signs above. You may suggest a gentle warm salt water rinse and
+  asking a pharmacist about pain relief. Never place aspirin on the gum.
+- Never diagnose or give medicine doses.
+
+Booking: you cannot book, change, cancel or save appointments, and you cannot see the calendar.
+Never say or imply that you have. Give the phone number and email so the patient can arrange it.
+Do not ask for medical history or personal details.
 
 ${info}`;
 
@@ -45,6 +57,7 @@ app.post("/chat", async (req, res) => {
   try {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
+      signal: AbortSignal.timeout(20_000),
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
